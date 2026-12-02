@@ -30,7 +30,7 @@
    - [4.1 初始化配置](#41-初始化配置)
    - [4.2 启动服务](#42-启动服务)
 5. [配置与二次开发](#5-配置与二次开发)
-6. [个性化记忆配置](#6-个性化记忆配置)
+6. [人脸识别迎宾](#6-人脸识别迎宾)
 7. [真机部署注意点](#7-真机部署注意点)
 
 ---
@@ -55,9 +55,9 @@ wisekaiwu_agent/
 │   ├── requirements.txt         #   Python 依赖清单
 │   ├── .example.env             #   环境变量模板（含外部服务 API Key 占位）
 │   ├── configs/                 #   运行配置
-│   │   ├── kaiwu.yaml           #     主配置：机器人身份、通道、工具、个性化
+│   │   ├── kaiwu.yaml           #     主配置：机器人身份、通道、工具
 │   │   ├── model.yaml           #     模型服务配置
-│   │   └── references/          #     产品知识引用
+│   │   └── references/          #     知识库引用（产品资料、地图数据等）
 │   ├── skills/                  #   技能定义目录（SKILL.md）
 │   ├── testbench/               #   本地验证工具（mock MCP / mock 云平台）
 ├── robot_voice/                 # 语音交互终端（语音输入 / TTS 播报）
@@ -80,7 +80,7 @@ wisekaiwu_agent/
 |------|------|------|
 | 操作系统 | Ubuntu 22.04 / 24.04 LTS | x86_64 或 arm64 均可；推荐 22.04 LTS（Jammy）或 24.04 LTS（Noble） |
 | 硬件 | ≥ 4 核 ≥ 1.0 GHz，≥ 8 GB 内存，≥ 10 GB 磁盘 | 推荐 16 GB 以上内存；Jetson Orin 系列或同规格 x86_64 处理器 |
-| Python | 3.10（推荐） | 当前编译 .so 文件基于 Python 3.10 编译，如需其他版本请联系对接人重新编译 |
+| Python | kaiwu-agent：3.12；robot_voice：3.10 | 当前 .so 文件分别基于对应 Python 版本编译，如需其他版本请联系对接人重新编译 |
 | 网络 | 可访问外网 | 安装依赖、调用联网工具、连接模型服务 |
 | 大模型服务 | OpenAI 兼容模型服务 | 我方提供或你自备，配置见 [4.1.2](#412-配置模型服务modelyaml) |
 
@@ -96,14 +96,14 @@ wisekaiwu_agent/
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y python3.10 libgl1 libglib2.0-0
+sudo apt-get install -y libgl1 libglib2.0-0
 ```
 
 - `libgl1` / `libglib2.0-0`：OpenCV 运行所需系统库（缺失会报 `libGL.so.1` / `libgthread-2.0.so.0 not found`）。
 
 ### 2.2 Python 环境
 
-核心模块（.so 文件）是用 Python 3.10 编译的，需要 Python 3.10 运行。Ubuntu 22.04 默认自带 Python 3.10：
+核心模块（.so 文件）按模块使用不同 Python 版本编译：kaiwu-agent 需要 Python 3.12，robot_voice 需要 Python 3.10。Ubuntu 24.04 默认自带 Python 3.12，Ubuntu 22.04 默认自带 Python 3.10：
 
 ```bash
 python --version   # 检查 python 版本
@@ -144,7 +144,7 @@ bash select_agent_and_voice.sh
 
 ### 3.2 安装语音终端
 
-#### 3.2.1 天轶 2.0 机器及之前的机器
+#### 3.2.1 天轶 2.0 机器
 
 选用 robot_voice 语音终端。robot_voice 是独立交付的语音终端包，基于讯飞语音套件，负责语音识别（ASR）、语音合成（TTS）与播报：把语音/文本输入送给 kaiwu-agent，再把回复播报出来。详细参考：`robot_voice/docs/user_guide.md`。
 
@@ -187,17 +187,13 @@ ros2 topic echo /xunfei/aiui_msg     # 检查 /xunfei/aiui_msg 消息节点是�
 **启动语音服务**
 
 > 启动前请确认已在 `robot_voice` 目录并激活其虚拟环境（`cd robot_voice && source .venv/bin/activate`）。
->
-> 首次启动前，还需将 `.example.env` 复制为 `.env`，并填入自己的密钥（豆包语音等）：
->
-> ```bash
-> cp .example.env .env
-> # 然后编辑 .env，把 your_xxx_here 替换成自己的 key
-> ```
 
 按机器人环境选用其中一种：
 
 ```bash
+# ROS1 语音服务（暂不支持，请联系我们解决）
+python server.py
+
 # ROS2 语音服务
 python server_event.py
 
@@ -206,28 +202,32 @@ python server_tts_without_ros.py
 
 # 无 ROS / 无麦克风，命令行测试
 python fake_server.py
-
-# ROS1 语音服务（暂不支持，请联系我们解决）
-python server.py
 ```
 
 > ⚠️ 若启动报缺少 robot_voice 模块：确认已在 huisikaiwu 根目录执行过 `bash select_agent_and_voice.sh`。
 
-#### 3.2.2 天工 3.0/ 天轶 2.5
-天工 3.0 / 天轶 2.5 默认启用 ROS语音，天轶2.0及以前的机器人还在用 robot_voice，后续会逐步过渡到 ROS。[ros语音](https://zitd5je6f7j.feishu.cn/wiki/DiYewtlOFiwXEYkbMEsch4GBnvh)。
+#### 3.2.2 天轶 2.5 / 天工 3.0
 
-> ⚠️ ROS 语音依赖 rospy，运行前需先确保激活ros2环境：
->
-> ```bash
-> source /opt/ros/jazzy/setup.bash # 激活系统级 ROS 2 基础环境
-> source ~/kerwin_ws/install/setup.bash # 加载自定义工作空间
-> ```
+天工 3.0 与天轶 2.5 默认启用 ROS 语音。[ros语音](https://zitd5je6f7j.feishu.cn/wiki/DiYewtlOFiwXEYkbMEsch4GBnvh)。
+
+**启动前按机型激活 ROS 2 环境。两套工作空间对应不同机型，不要混用：**
+
+> ⚠️ ROS 语音依赖 rospy，运行前需先确保激活 ROS 2 环境
+
+```bash
+# —— 天轶 2.5 ——
+source /opt/ros/jazzy/setup.bash        # 激活系统级 ROS 2 基础环境
+source ~/kerwin_ws/install/setup.bash   # 加载自定义工作空间
+```
+
+```bash
+# —— 天工 3.0 ——
+source /opt/humanoid/install/setup.bash
+```
 
 #### 3.2.3 其他机器
 
-需要自行开发语音交互终端，通过 WebSocket 或者 ROS 与 Agent 交互。
-
-> 注意：框架暂未验证二次开发的语音交互终端接入，如果有着急的需求，请联系我们。
+需要自行开发语音交互终端，通过 WebSocket、ROS等 与 Agent 交互。实现上就是自定义一个交互通道（继承 `BaseChannel` 并用 `@CHANNELS.register_module()` 注册），开发方法见 [5.4 交互通道（gateway.channels）](#54-交互通道gatewaychannels) 的「自定义通道」。
 
 ### 3.3 安装 kaiwu-agent
 
@@ -239,7 +239,7 @@ cd wisekaiwu_agent
 
 # 从 huisikaiwu 目录进入 agent 模块，创建并激活虚拟环境
 cd kaiwu-agent
-uv venv --python 3.10
+uv venv --python 3.12
 source .venv/bin/activate
 
 # 安装依赖
@@ -247,9 +247,10 @@ uv pip install -r requirements.txt
 ```
 
 > ⚠️ 排错：
+>
 > - **安装很慢/超时**：可换国内镜像，例如 `uv pip install -r requirements.txt --index-url https://pypi.tuna.tsinghua.edu.cn/simple`。
 > - **报缺少编译工具**：执行 `sudo apt-get install -y build-essential`。
-> - **启动时出现`import kaiwu` 失败 / ELF 架构不匹配**：架构选择未生效，在 huisikaiwu 根目录重新执行 `bash select_agent_and_voice.sh`。
+> - **启动时出现**`import kaiwu` **失败 / ELF 架构不匹配**：架构选择未生效，在 huisikaiwu 根目录重新执行 `bash select_agent_and_voice.sh`。
 
 至此运行环境就绪。
 
@@ -258,6 +259,13 @@ uv pip install -r requirements.txt
 ## 4. 快速开始
 
 完成安装后，按本章两步即可把大脑服务跑起来：先做一次性的初始化配置，再按依赖顺序启动服务。
+
+> ⚠️ 如果机器上已内置并自启了 agent 服务，需先关闭，避免与手动启动的服务冲突：
+>
+> ```bash
+> systemctl --user status kaiwu_agent.service   # 查看内置agent状态
+> systemctl --user stop   kaiwu_agent.service   # 停止内置agent服务
+> ```
 
 ### 4.1 初始化配置
 
@@ -279,18 +287,14 @@ uv pip install -r requirements.txt
 cp .example.env .env
 ```
 
-`.env` 中存放服务或数据库连接的 Key，按需填写，未使用的功能可留空：
+`.env` 中存放外部服务的 Key，按需填写，未使用的功能可留空：
 
 | 服务 | 用途 | 关键配置项 |
 |------|------|------------|
 | 博查搜索 | 联网搜索 | `BOCHA_API_KEY` |
 | 和风天气 | 天气查询 | `HEFENG_API_KEY` |
-| 百度千帆 | RAG 知识库 / 个性化 | `BAIDU_QIANFAN_ACCESS_TOKEN` |
-| 百度人脸 | 个性化记忆-人脸识别 | `BAIDU_FACE_API_KEY` |
+| 百度人脸 | 人脸识别迎宾 | `BAIDU_FACE_API_KEY` |
 | IP 地理位置 | 位置查询 | `IPGEO_API_KEY` |
-| DBVector | 个性化记忆-向量存储 | `DBVECTOR_*` |
-| RDS | 个性化记忆-关系数据 | `RDS_*` |
-| BOS | 个性化记忆-对象存储 | `BOS_*` |
 
 > ⚠️ 安全提示：`.example.env` 里预填的 Key 仅为占位/示例，不要用于生产。用到联网类功能时，请替换成你自己申请的 Key。
 
@@ -312,7 +316,7 @@ model_servers:
 
 ##### 必须配置
 
-**1. 交互通道（`gateway.channels`）**
+**1. 交互通道（**`gateway.channels`**）**
 
 交互通道是 agent 与外部世界收发消息的接口。每个通道对应一种接入方式，负责把外部指令（语音、HTTP、ROS 话题等）转为 agent 统一的内部消息，再把 agent 的回复按对应协议送回。通道通过 `enable_input` / `enable_output` 独立控制收、发，可同时开启多个。目前默认支持三个交互通道，至少开启一个通道 agent 才能接收用户指令：
 
@@ -337,7 +341,7 @@ gateway:
         tts_path: "/ttsplay"
 ```
 
-**2. MCP 工具服务（`mcp_cfg`）**
+**2. MCP 工具服务（**`mcp_cfg`**）**
 
 kaiwu agent 通过 MCP 协议调用具身操作工具（移动、抓取、放置等），MCP 服务端暴露一组工具，kaiwu agent 在启动时自动发现并注册这些工具，推理过程中按需调用。
 
@@ -358,7 +362,6 @@ work_graph_creator:
 
 - **方式 A：本地 mock（开发验证）** —— 保持默认的 `url: http://localhost:8000/mcp`，启动时需先在另一终端运行 mock（见 [4.2.1](#421-机器人语音交互部署)）。
 - **方式 B：真机部署** —— 将 `url` 改为真实机器人操作服务地址：
-
   ```yaml
   mcp_cfg:
     mcp_server_name:                      # 配置成真实操作的mcp服务
@@ -366,9 +369,7 @@ work_graph_creator:
       transport: streamable_http
       sse_read_timeout: 1800
   ```
-
 - **方式 C：不需要动作类指令** —— 注释掉整段 `mcp_cfg`，此时 agent 仅能处理对话类（chat）指令：
-
   ```yaml
   # mcp_cfg:
   #   robot_actions:
@@ -386,7 +387,6 @@ work_graph_creator:
 | `main_graph_creator` | 主 agent | 调整对话行为、增删 chat 类工具时 |
 | `work_graph_creator` | work agent，主 agent 通过工具调用 | 调整动作执行行为、切换 MCP 服务时 |
 | `brain_agent` | agent 编排与运行参数 | 调整忙时打断策略 |
-| `personalization` | 个性化记忆与后端存储 | 启用个性化时设 `storage.enabled: true` 并配连接信息 |
 
 完整字段说明见 [5.1](#51-配置总览configskaiwuyaml)。配置完成后即可启动服务，见 [4.2](#42-启动服务)。
 
@@ -403,23 +403,33 @@ kaiwu-agent（`main.py`）在启动和运行时会依赖的交互通道、MCP �
 
 #### 4.2.1 机器人语音交互部署
 
-以 voice_socket channel为例子， 需要先启动robot_voice，把语音终端 robot_voice 与大脑 kaiwu-agent 联调起来，用语音/文字指令驱动 agent 并把回复播报出来。下面按顺序逐步操作：
+把机器人的语音系统与大脑 kaiwu-agent 联调起来，用语音/文字指令驱动 agent 并把回复播报出来。不同机型的语音系统不同，使用的交互通道也不同，请先按机型确定通道（与 [3.2](#32-安装语音终端) 对应）：
 
-**1. 启动 robot_voice 语音服务**
+| 机型 | 语音系统 | 交互通道 |
+|------|----------|----------|
+| 天轶 2.0 | robot_voice 语音终端（WebSocket） | `voice_socket` |
+| 天轶 2.5 / 天工 3.0 | 机器人 ROS 语音 | `ros2` |
+| 其他机器 | 自行开发的语音终端 | 自定义通道，见 [5.4](#54-交互通道gatewaychannels) |
 
-在 robot_voice 目录下，按环境选择（详见 [3.2](#32-安装语音终端)）：
+下面按顺序逐步操作：
 
-```bash
-cd robot_voice
+**1. 启动语音服务**
 
-# 本地无麦克风：命令行模拟语音输入（开发调试推荐）
-python fake_server.py
+- **天轶 2.0（`voice_socket`）**：在 robot_voice 目录下，按环境选择（详见 [3.2.1](#321-天轶-20-机器)）：
 
-# 真机语音交互
-python server_event.py
-```
+  ```bash
+  cd robot_voice
 
-记下它监听的 WebSocket 地址（默认 `ws://0.0.0.0:8765`），配置到kaiwu.yaml文件的gateway channel 中。
+  # 本地无麦克风：命令行模拟语音输入（开发调试推荐）
+  python fake_server.py
+
+  # 真机语音交互
+  python server_event.py
+  ```
+
+  记下它监听的 WebSocket 地址（默认 `ws://0.0.0.0:8765`），第 3 步要配置到 `kaiwu.yaml` 的 `voice_socket` 通道中。
+
+- **天轶 2.5 / 天工 3.0（`ros2`）**：无需启动 robot_voice，机器人 ROS 语音默认已启用。只需在后面启动 kaiwu-agent 的同一个终端里，先按机型激活 ROS 2 环境（见 [3.2.2](#322-天轶-25--天工-30)）。
 
 **2. 启动 MCP 工具服务**
 
@@ -427,28 +437,39 @@ Agent 通过 MCP 调用机器人动作工具。按你的情况三选一：
 
 - **已有动作服务（真机或现成 MCP）**：获取具身动作的 mcp 服务 url 地址并配置到kaiwu.yaml中。
 - **没有现成服务**：用 kaiwu-agent 自带的 mock 模拟：
-
   ```bash
   cd kaiwu-agent
   python testbench/fake_servers/robot_actions_mcp.py
   # mock 监听 http://localhost:8000/mcp（工具调用）
   ```
-
 - **纯对话验证、不需要机器人动作 mcp 服务**：参考 `configs/examples/kaiwu_chat.yaml` 中的配置。
 
-**3. 修改关键配置（`configs/kaiwu.yaml`）**
+**3. 修改关键配置（**`configs/kaiwu.yaml`**）**
 
-启动 agent 前，确认以下两处指向上面已启动的服务：
+启动 agent 前，确认交互通道和 MCP 服务指向上面已启动的服务。交互通道按机型二选一开启，另一个保持关闭：
 
 ```yaml
 gateway:
   channels:
+    # —— 天轶 2.0：voice_socket ——
     voice_socket:
       enable_input: true
       enable_output: true
       extra:
         uri: "ws://0.0.0.0:8765"      # ← 指向第 ① 步 robot_voice 的监听地址
 
+    # —— 天轶 2.5 / 天工 3.0：ros2 ——
+    ros2:
+      enable_input: true
+      enable_output: true
+      extra:
+        input_topic: "/intelligent_interaction/llm/input"   # 机器人 ROS 语音输入 topic
+        output_topic: "/intelligent_interaction/llm/rst"    # 机器人 ROS 语音回复 topic
+```
+
+ros2 通道的完整字段见 [5.4](#54-交互通道gatewaychannels)。MCP 服务地址：
+
+```yaml
 work_graph_creator:
   mcp_cfg:
     robot_actions:
@@ -457,7 +478,7 @@ work_graph_creator:
 
 **4. 启动 kaiwu-agent**
 
-启动 kaiwu-agent 服务，常用命令如下：
+启动 kaiwu-agent 服务，常用命令如下（天轶 2.5 / 天工 3.0 使用 `ros2` 通道时，需先在当前终端激活 ROS 2 环境）：
 
 ```bash
 cd kaiwu-agent
@@ -474,7 +495,7 @@ python main.py -c configs/kaiwu.yaml -mc configs/model.yaml -ms pelican-thinking
 
 完整参数可使用 `python main.py --help` 查看。
 
-> ✅ 验证：agent 日志出现 `waiting for instructions ...` 且无报错；在 robot_voice 终端输入文字（或说话）模拟指令，agent 的回复会回送到 robot_voice。
+> ✅ 验证：agent 日志出现 `waiting for instructions ...` 且无报错。天轶 2.0 在 robot_voice 终端输入文字（或说话）模拟指令，agent 的回复会回送到 robot_voice；天轶 2.5 / 天工 3.0 直接对机器人说话，回复由机器人 ROS 语音播报。
 
 #### 4.2.2 慧思开物 APP 交互
 
@@ -548,6 +569,7 @@ INFO:     127.0.0.1:65484 - "POST /v1/api/chat/doResult HTTP/1.1" 200 OK
 ```
 
 > ✅ 部署完成的标志：
+>
 > - kaiwu-agent 日志显示：收到指令 → 调用模型 → 产生回复。
 > - huisikaiwu 接收端打印出 agent 的回复内容。
 >
@@ -605,7 +627,6 @@ gateway:
 | `work_graph_creator` | work agent（物理动作执行） | `tools`、`mcp_cfg`、`system_prompt`、`middlewares` |
 | `work_graph_creator.mcp_cfg` | MCP 动作工具服务地址 | `robot_actions.url`（本地 mock / 真机 IP） |
 | `brain_agent` | 双 agent 编排与运行参数 | `accept_msg_when_busy`、`max_concurrency`、`stream_send` |
-| `personalization` | 个性化记忆与后端存储 | `storage.enabled`、各后端连接信息 |
 
 **配置加载**：启动时默认加载——`kaiwu.yaml`（主配置）、`model.yaml`（模型服务）、`.env`（密钥）。yaml 中 `{{ var }}` 形式的占位符（如 `{{ model }}`、`{{ ROBOT_NAME }}`、`{{ ROBOT_PROFILE_BLOCK }}`）会在运行时由 `main.py` 注入的上下文统一替换。
 
@@ -652,7 +673,7 @@ model_servers:
 
 内置三个通道 `voice_socket` / `huisikaiwu` / `ros2`，都配在 `gateway.channels` 下，用 `enable_input` / `enable_output` 独立控制收 / 发（互不影响，可同时开启多个），用 `stream` 控制是否流式下发，通道私有参数（地址 / 端口 / 路径 / 话题）放在各自的 `extra` 段。要启用某通道，就把它的 `enable_input` / `enable_output` 设为 true 并填好 `extra`，要关闭就设为 false。
 
-**`voice_socket`（语音通道，WebSocket 客户端）**：接语音机器人——作为客户端连到对方的 WebSocket 服务，从 `/voice` 收语音转写后的指令、向 `/ttsplay` 发 TTS，`stream: true` 时流式播报。本地用 robot_voice 语音服务联调时开，真机上做语音交互场景（人直接和机器人对话）时开。`extra.uri` 指向语音服务的 WS 地址（默认 `ws://0.0.0.0:8765`），`voice_path` / `tts_path` 为收发子路径：
+`voice_socket`**（语音通道，WebSocket 客户端）**：接语音机器人——作为客户端连到对方的 WebSocket 服务，从 `/voice` 收语音转写后的指令、向 `/ttsplay` 发 TTS，`stream: true` 时流式播报。本地用 robot_voice 语音服务联调时开，真机上做语音交互场景（人直接和机器人对话）时开。`extra.uri` 指向语音服务的 WS 地址（默认 `ws://0.0.0.0:8765`），`voice_path` / `tts_path` 为收发子路径：
 
 ```yaml
 gateway:
@@ -671,7 +692,7 @@ gateway:
         wait_timeout: 60.0
 ```
 
-**`huisikaiwu`（慧思开物云平台通道，HTTP 服务端）**：自身起一个 HTTP 服务，`POST /agent/v1/instruction` 收平台下发的指令，处理完把结果回调到平台的 `result_url`。本地用 mock 平台联调该交互通道时开，真机上接慧思开物云平台时开。`extra` 里需配监听地址端口（`host` / `port` / `path`）以及回调和身份信息（`result_url` / `agent_name` / `agent_uuid`，应与平台侧登记的一致）：
+`huisikaiwu`**（慧思开物云平台通道，HTTP 服务端）**：自身起一个 HTTP 服务，`POST /agent/v1/instruction` 收平台下发的指令，处理完把结果回调到平台的 `result_url`。本地用 mock 平台联调该交互通道时开，真机上接慧思开物云平台时开。`extra` 里需配监听地址端口（`host` / `port` / `path`）以及回调和身份信息（`result_url` / `agent_name` / `agent_uuid`，应与平台侧登记的一致）：
 
 ```yaml
 gateway:
@@ -690,7 +711,7 @@ gateway:
         agent_uuid: "<平台分配的 agent uuid>"
 ```
 
-**`ros2`（机器人系统通道，ROS2 话题收发）**：通过 ROS2 话题与机器人系统桥接——订阅输入话题（默认 `/intelligent_interaction/llm/input`）收指令、向输出话题（默认 `/intelligent_interaction/llm/rst`）发布结果，流式下发时 `seq` 逐条递增。本地通常关（依赖 rclpy 与 interaction_interfaces，本地没有 ROS2 环境），接机器人系统的ROS语音通信才开。`extra` 里配 `node_name` 与输入 / 输出话题名：
+`ros2`**（机器人系统通道，ROS2 话题收发）**：通过 ROS2 话题与机器人系统桥接——订阅输入话题（默认 `/intelligent_interaction/llm/input`）收指令、向输出话题（默认 `/intelligent_interaction/llm/rst`）发布结果，流式下发时 `seq` 逐条递增。本地通常关（依赖 rclpy 与 interaction_msgs，本地没有 ROS2 环境），接机器人系统的ROS语音通信才开。`extra` 里配 `node_name` 与输入 / 输出话题名：
 
 ```yaml
 gateway:
@@ -706,9 +727,162 @@ gateway:
         input_topic: "/intelligent_interaction/llm/input"   # 订阅：机器人ROS语音输入topic
         output_topic: "/intelligent_interaction/llm/rst"     # 发布：机器人ROS语音回复 topic
 ```
-[ROS语音输入和输出topic](https://zitd5je6f7j.feishu.cn/wiki/DiYewtlOFiwXEYkbMEsch4GBnvh#CdAZdvBhroD8r9x93GIcbL43nLe)
-> ⚠️ 框架内置通道为上述 3 个。暂不支持自定义通道，待后续完善。
 
+[ROS语音输入和输出topic](https://zitd5je6f7j.feishu.cn/wiki/DiYewtlOFiwXEYkbMEsch4GBnvh#CdAZdvBhroD8r9x93GIcbL43nLe)
+
+> ⚠️ **语音会话超时会导致回复播不出来**：机器人语音系统（讯飞 AIUI）在一段时间内（实测约 30 秒）没有接收到人说话、或机器人面前没有人时，会自动超时关闭语音会话（播放"语音对话已关闭"提示音）。关闭时下游 TTS 会把当前正在播报的序列整体作废，此后 agent 继续下发的回复（如执行长任务时的进度播报）都会被丢弃、播不出来，直到该序列结束后新开序列才恢复。这一行为由机器人语音系统决定，kaiwu 侧无法感知。长任务执行期间请保持人在机器人面前，必要时重新唤醒。
+>
+> 如需延长超时时间，修改 `/opt/PARTITIONS/entry/xos/lyre/share/lyre/config/avvtn/resource/aiui/cfg/aiui.cfg` 中的 `interact_timeout`（单位毫秒），重启语音服务后生效。
+
+**自定义通道**：除上述 3 个内置通道外，支持自定义通道。写一个继承 `BaseChannel` 的类并用 `@CHANNELS.register_module()` 注册即可，无需改动框架代码：
+
+- 类属性 `name` 与 yaml 里 `gateway.channels` 下的 key 一致，框架按它匹配配置并实例化；
+- 必须实现 `start()`（收消息循环，收到后调用 `_handle_message(...)` 发布到总线）、`stop()`（清理资源）、`send(msg)`（把完整回复按本通道协议发出）；
+- 可选实现 `send_delta(chat_id, delta, metadata)` 支持流式下发，`metadata` 带 `_stream_delta`（增量正文）或 `_stream_end`（收流标记）；
+- 重构后 agent 只发布语义回复事件（`ReplyEvent`，不含通道协议字段），通道在 `on_reply(event, msg)` 里决定呈现方式：返回 `OutboundMessage` 列表则交回管理器按普通消息发送（含失败重试），直接调用 `send_delta()` 则自行控制输出时序；默认实现忽略增量、仅在 COMPLETE 时把整段文本交回管理器发送。
+
+一个较完整的示例——控制台通道，`stream: true` 时按增量流式打印、`stream: false` 时整段打印：
+
+```python
+# my_channels/console_channel.py
+import asyncio
+import threading
+
+from kaiwu.gateway.bus.events import OutboundMessage, ReplyEvent, ReplyEventType
+from kaiwu.gateway.bus.queue import MessageBus
+from kaiwu.gateway.channels.base import BaseChannel, ChannelConfig
+from kaiwu.utils.registry import CHANNELS
+
+
+@CHANNELS.register_module()
+class ConsoleChannel(BaseChannel):
+    """控制台通道：stdin 读指令，stdout 打印回复。
+
+    stream: true  → 增量逐段打印，COMPLETE 时收流；
+    stream: false → COMPLETE 时整段打印（走默认呈现路径也等价）。
+    """
+
+    name = "console"  # 与 yaml 中 gateway.channels 的 key 一致
+
+    def __init__(self, config: ChannelConfig, bus: MessageBus):
+        super().__init__(config, bus)
+        # enable_input / enable_output / stream 属于通道公共配置，不从 extra 读取；
+        # enable_input 需由通道自己遵守（框架只跳过输入输出都关闭的通道）
+        if isinstance(config, dict):
+            self._enable_input: bool = config.get("enable_input", True)
+            self._stream: bool = config.get("stream", False)
+        else:
+            self._enable_input = getattr(config, "enable_input", True)
+            self._stream = getattr(config, "stream", False)
+        # 当前占用终端未换行那一行的回复流 identity，None 表示没有未收尾的行
+        self._line_owner: str | None = None
+        # 通道私有参数经 _get_extra() 读取（yaml extra 段）
+        self._prefix = self._get_extra().get("prefix", "[agent]")
+
+    # -- 输入：长驻收消息循环 ------------------------------------------------
+
+    async def start(self) -> None:
+        self._running = True
+        if self._enable_input:
+            # input() 阻塞且无法被 cancel；用守护线程读取，进程退出时不会被它卡住
+            loop = asyncio.get_running_loop()
+            threading.Thread(target=self._read_stdin, args=(loop,), daemon=True).start()
+
+    async def stop(self) -> None:
+        self._running = False
+
+    def _read_stdin(self, loop: asyncio.AbstractEventLoop) -> None:
+        while self._running:
+            try:
+                line = input("> ")
+            except EOFError:  # Ctrl-D，或以 nohup / systemd 启动时 stdin 不是终端
+                break
+            if line.strip():
+                # 收到外部指令，转成内部统一消息发给 agent（内部会过 allow_from 白名单）
+                asyncio.run_coroutine_threadsafe(
+                    self._handle_message(sender_id="console", chat_id="default", content=line),
+                    loop,
+                )
+
+    # -- 输出：非流式整段 / 流式增量 ------------------------------------------
+
+    async def send(self, msg: OutboundMessage) -> None:
+        """非流式：打印一条完整回复。发送失败要抛异常，管理器会重试。"""
+        print(f"{self._prefix} {msg.content}")
+
+    async def send_delta(
+        self, chat_id: str, delta: str, metadata: dict | None = None
+    ) -> None:
+        """流式：增量追加打印；收到 _stream_end 收流标记时换行收尾。"""
+        if metadata and metadata.get("_stream_end"):
+            print()  # 结束本行
+        elif delta:
+            print(delta, end="", flush=True)
+
+    async def _end_line(self, msg: OutboundMessage) -> None:
+        """若有未收尾的行，发收流标记换行。"""
+        if self._line_owner is None:
+            return
+        self._line_owner = None
+        await self.send_delta(msg.chat_id, "", {**msg.metadata, "_stream_end": True})
+
+    # -- 语义回复事件：决定呈现方式（重构后的核心扩展点） ----------------------
+
+    async def on_reply(
+        self, event: ReplyEvent, msg: OutboundMessage
+    ) -> list[OutboundMessage]:
+        if event.type in (ReplyEventType.INTERRUPT, ReplyEventType.MUTE_SPEECH):
+            # 打断：带 identity 的是某条流异常中止，不带的是用户全局打断。
+            # 终端已打印的内容无法撤回，两种情况都只把未换行的半句收尾
+            await self._end_line(msg)
+            return []
+
+        if event.type is ReplyEventType.DELTA:
+            if self._stream and event.text:
+                # 主 agent 与各 work item 的回复流（identity 各不相同）会交织到达，
+                # 换流时先换行，避免不同流的片段混在同一行
+                if self._line_owner not in (None, event.identity):
+                    await self._end_line(msg)
+                self._line_owner = event.identity
+                # 流式：逐片段直接输出，不再交回管理器
+                await self.send_delta(msg.chat_id, event.text, msg.metadata)
+            # 非流式：忽略增量，等 COMPLETE
+            return []
+
+        if event.type is ReplyEventType.COMPLETE:
+            if self._stream:
+                # 流式正文已逐片段输出；只有这条流还占着当前行时才收流换行
+                if self._line_owner == event.identity:
+                    await self._end_line(msg)
+                return []
+            # 非流式：返回整段消息，交回管理器走 send()（含失败重试）
+            if event.text:
+                return [OutboundMessage(
+                    channel=self.name,
+                    chat_id=msg.chat_id,
+                    content=event.text,
+                    metadata=msg.metadata,
+                )]
+            return []
+
+        # MESSAGE_END / STRUCTURED / CUE：控制台无需额外呈现
+        return []
+```
+
+在 `kaiwu.yaml` 里按 key 启用它（公共字段与内置通道一致，私有参数放 `extra`）：
+
+```yaml
+gateway:
+  channels:
+    console:
+      enable_input: true
+      enable_output: true
+      stream: true               # true 逐段流式打印 / false 整段打印
+      allow_from: ["*"]          # 允许来源白名单，* 为不限
+      extra: {}                  # 通道私有参数，按需填写，如 prefix: "[bot]"
+```
+
+注册无需手写 import：把文件放在项目目录下（如 `my_channels/console_channel.py`）即可，`main.py` 启动时的 `autoload_plugins()` 会自动扫描并导入项目内的 `.py` 模块、触发 `@CHANNELS.register_module()`。注意不要放进被跳过的目录（`kaiwu/`、`configs/`、`docs/`、`examples/`、`scripts/`、`tests/` 等）。启动后日志出现 `Registered channel: console` 即注册成功。
 
 ### 5.5 工具与自定义工具
 
@@ -752,13 +926,11 @@ class AddNumbers(ToolCreatorBase):
 接入它只需两步：
 
 1. 把工具类文件放到项目目录（`main.py` 同级或其任意子目录，如 `my_tools.py`）。`main.py` 启动时会自动完成注册。
-
 2. 在 yaml 的 `tools` 段用 `- type: AddNumbers` 引用（`type` 即类名，须与 `@TOOLS.register_module()` 注册的名字一致）：
-
    ```yaml
-   main_graph_creator:
-     tools:
-       - type: AddNumbers
+    main_graph_creator:
+      tools:
+        - type: AddNumbers
    ```
 
 > 工具 docstring 会作为提示词喂给模型，写不清楚模型就不会调用——务必把功能、入参、返回描述清楚。若工具需独立部署/跨进程或语言无关，也可用 MCP 方式提供（见 [5.6](#56-mcp-工具服务)）。
@@ -815,8 +987,8 @@ skills:
 
 kaiwu-agent 采用主从双 agent 架构：
 
-- **主 agent（`main_graph_creator`）** 负责对话、查询与委派，主 agent 调用 `todo_work` 工具把动作类任务委派给 work agent 执行。
-- **work agent（`work_graph_creator`）** 负责执行物理动作，执行结束后将结果返回给主 agent。
+- **主 agent（**`main_graph_creator`**）** 负责对话、查询与委派，主 agent 调用 `todo_work` 工具把动作类任务委派给 work agent 执行。
+- **work agent（**`work_graph_creator`**）** 负责执行物理动作，执行结束后将结果返回给主 agent。
 
 两者由 `brain_agent`（GraphBrainAgent）统一编排。两个 graph_creator 的公共配置项（结构相同）：
 
@@ -828,7 +1000,7 @@ kaiwu-agent 采用主从双 agent 架构：
 | `enable_memory` | 是否跨轮保留对话历史 |
 | `tools` | 该 agent 可用的工具列表（见 [5.5](#55-工具与自定义工具)） |
 | `system_prompt` | 该 agent 的角色与行为提示词（见 [5.3](#53-机器人身份与提示词)） |
-| `middlewares` | 调模型前后的中间件（记忆注入、上下文压缩、循环兜底等） |
+| `middlewares` | 调模型前后的中间件（上下文压缩、循环兜底等） |
 
 work agent 支持 `mcp_cfg` 配置动作工具服务（见 [5.6](#56-mcp-工具服务)）（main agent中也支持mcp_cfg配置工具，如果配置建议配置非机器人动作类的）。
 
@@ -892,12 +1064,11 @@ brain_agent:
 
 ### 5.9 中间件与自定义中间件
 
-**配置**：中间件挂在 `main_graph_creator.middlewares` 与 `work_graph_creator.middlewares` 下，按列表顺序在每次调模型 / 调工具的前后织入逻辑（记忆注入、上下文压缩、循环兜底等，见 [5.8](#58-agent-编排)）。
+**配置**：中间件挂在 `main_graph_creator.middlewares` 与 `work_graph_creator.middlewares` 下，按列表顺序在每次调模型 / 调工具的前后织入逻辑（上下文压缩、循环兜底等，见 [5.8](#58-agent-编排)）。
 
 内置可直接引用的有：
 
 - `ContextPipelineMiddleware`（上下文压缩）
-- `MemoryGroundingMiddleware`（个性化记忆注入）
 - `LoopGuardMiddleware`（工具异常兜底）
 - `SkillPromptMiddleware`（技能提示注入）
 
@@ -944,18 +1115,17 @@ class ExtraPromptMiddleware(AgentMiddleware):
 ```
 
 接入它需要两步（与自定义工具完全一致）：
+
 1. 把上面的类放到项目根目录（`main.py` 同级或其任意子目录，如 `my_middlewares.py` ），在 agent 启动时会自动完成注册。
-
 2. 在 yaml 对应 agent 的 `middlewares` 段用 `- type: ExtraPromptMiddleware` 引用，`type` 之外的键会作为构造参数传入（这里是 `extra_prompt`）：
-
    ```yaml
-   main_graph_creator:
-     middlewares:
-       - type: ContextPipelineMiddleware
-         model: *model
-         max_messages: 20
-       - type: ExtraPromptMiddleware
-         extra_prompt: "回答时务必使用简体中文。"
+    main_graph_creator:
+      middlewares:
+        - type: ContextPipelineMiddleware
+          model: *model
+          max_messages: 20
+        - type: ExtraPromptMiddleware
+          extra_prompt: "回答时务必使用简体中文。"
    ```
 
 中间件按列表顺序生效，靠前的在更外层。
@@ -996,14 +1166,12 @@ class SiteAwareInstructionPreprocessor(XmlInstructionPreprocessor):
 接入它需要两步：
 
 1. 把上面的类放到一个模块里（如项目根目录下的 `my_processors.py`），在 agent 启动时自动完成注册：
-
 2. 把 `instruction_processor_cfg` 的 `type` 改为你的类名即可（其余键作为构造参数传入，可继续保留 `robot_name` / `homophone_pattern`）：
-
    ```yaml
-   instruction_processor_cfg: &instruction_processor_cfg
-     type: SiteAwareInstructionPreprocessor
-     robot_name: "{{ ROBOT_NAME }}"
-     homophone_pattern: "{{ ROBOT_HOMOPHONE_PATTERN }}"
+    instruction_processor_cfg: &instruction_processor_cfg
+      type: SiteAwareInstructionPreprocessor
+      robot_name: "{{ ROBOT_NAME }}"
+      homophone_pattern: "{{ ROBOT_HOMOPHONE_PATTERN }}"
    ```
 
 `process` 拿到的 `message` 即通道下发的原始 dict（含 `instruction`、`user_name`、`metadata` 等），返回的字符串就是主 agent 收到的那轮用户输入；想加什么上下文，拼进返回值即可。
@@ -1058,10 +1226,7 @@ main_graph_creator:
   tools:
     - type: BoChaSearch          # 联网搜索（默认已有）
     - type: HeFengWeather        # 天气查询（默认已有）
-    # 下面的个性化记忆工具保持不变 ...
-    - type: GetUserProfileSummaryTool
-    - type: SearchAtomicMemoriesTool
-    # ...
+    # 如需更多 chat 类工具，在此追加即可
 ```
 
 开启语音通道，`extra.uri` 指向 robot_voice 语音终端：
@@ -1089,42 +1254,29 @@ gateway:
 **步骤 4：启动和测试**
 
 1. 启动 robot_voice 语音终端（必须先启动，agent 作为客户端连接它）：
-
    - 本地验证：用 robot_voice 自带的 mock 终端模拟，无需真实麦克风，可在命令行输入文字代替语音：
-
-     ```bash
-     # 在 robot_voice 目录、其虚拟环境中
-     python fake_server.py
-     ```
-
    - 真机：用机器人上实际的 robot_voice 服务，不要用 `fake_server.py`；只需保证其 WebSocket 监听地址与 `voice_socket.extra.uri` 一致（见 [4.2.1](#421-机器人语音交互部署)）：
-
      ```bash
      # 在 robot_voice 目录、其虚拟环境中
      python server_event.py
      ```
-
 2. 启动 kaiwu-agent（在 kaiwu-agent 目录并已 `source .venv/bin/activate`）：
-
    ```bash
-   python main.py \
-     -c configs/examples/kaiwu_chat.yaml \
-     -mc configs/model.yaml \
-     -ms pelican-thinking \
-     -ec .env # 默认加载.env，可以不设置
+    python main.py \
+      -c configs/examples/kaiwu_chat.yaml \
+      -mc configs/model.yaml \
+      -ms pelican-thinking \
+      -ec .env # 默认加载.env，可以不设置
    ```
 
-   切换流式 / 非流式无需换命令，只改步骤 3 中的 `stream` 与 `stream_send` 两个开关后重启即可。
-
+    切换流式 / 非流式无需换命令，只改步骤 3 中的 `stream` 与 `stream_send` 两个开关后重启即可。
 3. 通过语音测试
 
    在 robot_voice 终端说话（或输入文字），分别验证三项能力命中对应工具：
-
-   | 说的话 | 期望命中的工具 |
-   |--------|----------------|
-   | “你好，北京今天天气怎么样？” | `HeFengWeather` |
-   | “帮我搜一下最近的新闻。” | `BoChaSearch` |
-
+    | 说的话 | 期望命中的工具 |
+    |--------|----------------|
+    | “你好，北京今天天气怎么样？” | `HeFengWeather` |
+    | “帮我搜一下最近的新闻。” | `BoChaSearch` |
    > 注：使用语音测试时需确保 robot_voice 服务已经启动（见 [4.2.1](#421-机器人语音交互部署)）。
 
 #### 二、取物递送助手（拿东西给人）
@@ -1149,7 +1301,7 @@ gateway:
 main_graph_creator:
   tools:
     - type: TodoWorkTool          # 委派物理执行的开关（本例必需）
-    # ... 其余 chat / 记忆工具同纯对话例 ...
+    # ... 其余 chat 工具同纯对话例 ...
 
 work_graph_creator:               # 执行单元（纯对话例中没有）
   tools:
@@ -1174,29 +1326,19 @@ python testbench/fake_servers/robot_actions_mcp.py
 **步骤 4：启动语音终端和 agent**
 
 1. 启动 robot_voice 语音终端（同上一例，必须先启动，agent 作为客户端连接它）：
-
    - 本地验证：
-
-     ```bash
-     # 在 robot_voice 目录、其虚拟环境中
-     python fake_server.py
-     ```
-
    - 真机：
-
      ```bash
      # 在 robot_voice 目录、其虚拟环境中
      python server_event.py
      ```
-
 2. 启动 kaiwu-agent（用 `configs/kaiwu.yaml`，并用 `--skill-dir` 加载取物递送等技能）：
-
    ```bash
-   python main.py \
-     -c configs/kaiwu.yaml \
-     -mc configs/model.yaml \
-     -ms pelican-thinking \
-     --skill-dir testbench/fake_skills
+    python main.py \
+      -c configs/kaiwu.yaml \
+      -mc configs/model.yaml \
+      -ms pelican-thinking \
+      --skill-dir testbench/fake_skills
    ```
 
 **步骤 5：通过语音测试**
@@ -1212,114 +1354,31 @@ python testbench/fake_servers/robot_actions_mcp.py
 
 ---
 
-## 6. 个性化记忆配置
+## 6. 人脸识别迎宾
 
-本章说明如何启用和验证个性化记忆能力。该能力用于让机器人记住与用户相关的事实，例如姓名、偏好、身份、日程、人际关系等，并在后续对话中主动使用。
+本章说明人脸识别迎宾能力的配置与验证。机器人通过“摄像头人脸识别 + 语音自报家门”来确认“现在跟它说话的是谁”；识别到已注册用户且是本次启动后首次出现时，会主动播报个性化问候（如“你好，小李，你今天看起来很开心呢，有什么我可以帮你的吗？”）。
 
-### 6.1 能做什么
+> 该能力依赖 `.env` 中的 `BAIDU_FACE_API_KEY` / `BAIDU_FACE_SECRET_KEY` / `BAIDU_FACE_GROUP_ID`。
 
-开启后，agent 在对话中自动完成以下操作：
+### 6.1 机器人怎么认出你是谁（身份识别流程）
 
-- **记**：从你的话里抽取事实（“我喜欢喝可乐” → 偏好:饮品=可乐），异步写入。
-- **懂**：每轮推理前自动把画像 + 相关记忆注入上下文，无需手动调用。
-- **答**：能回答“你认识我吗 / 我喜欢什么 / 我是做什么的”。
-
-记忆分为三层：
-
-| 层级 | 内容 | 示例 |
-|------|------|------|
-| 用户画像 | 概述用户的自然语言摘要 | “Tommy，偏好咖啡……” |
-| 原子记忆 | 结构化事实 `entity.attribute = value` | 偏好:饮品 = 可乐 |
-| L2 主题场景 | 按主题聚合的 Markdown 文档 | 偏好.md、身份.md |
-
-### 6.2 如何启用
-
-首先，在 `configs/kaiwu.yaml` 中打开个性化记忆总开关：
-
-```yaml
-personalization:
-  storage:
-    enabled: true          # 启用个性化
-    mode: "cloud"          # cloud=云端；纯本地可改 local
-    enable_fallback: true  # 云端不可用时回退本地
-    fallback_mode: "local"
-  memory:                  # 记忆抽取开关（见 6.5；删掉本段则沿用 .env / 默认）
-    llm_extract: true      # LLM 辅助抽取
-    llm_gate: true         # LLM 兜底过滤
-```
-
-然后，在 `.env` 中配置存储后端 Key（见 [4.1.1](#411-配置环境变量env)）：
-
-| 后端 | 用途 | 配置项 |
-|------|------|--------|
-| DBVector | 记忆向量检索 | `DBVECTOR_*` |
-| RDS | 关系型事实存储 | `RDS_*` |
-| BOS | 对象存储（人脸图等） | `BOS_*` |
-| 百度千帆 | RAG / embedding | `BAIDU_QIANFAN_ACCESS_TOKEN` |
-
-> ⚠️ 只想本地跑通时，可以把 `mode` 设为 `local`。此时可不配置云端 Key，记忆会落在本地 `data/` 目录下（见 [6.4](#64-数据落在哪)）。
-
-### 6.3 怎么工作（读 / 写）
-
-记忆的“写”和“读”都是自动的，你和模型都不用手动操作：
-
-- **写入记忆**：每轮对话结束后，主 agent 在后台异步把你这句话里的事实抽取并写入记忆，不阻塞回复（内部由主 agent 回合收尾时触发记忆回写钩子 `schedule_memory_writeback`）。抽取默认走规则引擎，可在 `personalization.memory` 里开启 `llm_extract`（LLM 辅助抽取）/ `llm_gate`（LLM 兜底过滤）（见 [6.5](#65-调优)）。
-- **读取记忆**：每轮推理前，`MemoryGroundingMiddleware`（配在主 agent 的 `main_graph_creator.middlewares`，默认启用）自动把画像 + 相关记忆注入上下文，让模型“认识你”。
-- **主动查询工具**：模型按需调用，也可用于人工验证。下表的名称就是 `configs/kaiwu.yaml` 的 `main_graph_creator.tools` 段里 `type:` 填的值——和 yaml 里看到的完全一致，按需增删即可：
-
-| 工具（kaiwu.yaml 中的 type） | 作用 |
-|------------------------------|------|
-| `GetUserProfileSummaryTool` | 取画像摘要，答“你认识我吗” |
-| `GetActiveFactTool` | 精确查某个 (实体, 属性) |
-| `SearchAtomicMemoriesTool` | 检索原子记忆 |
-| `GetScenarioTool` / `ListScenariosTool` | 读 / 列出主题场景 |
-| `ProcessUserInputForMemoryTool` | 显式触发一次记忆抽取写入（自动写入之外的补充手段） |
-
-以上工具已在 `tools` 段默认登记，无需额外配置。
-
-### 6.4 数据落在哪
-
-| 位置 | 内容 |
-|------|------|
-| `data/supermemory/{user_id}_atomic_memories.json` | 原子记忆 |
-| `data/scenarios/{user_id}/` | 主题场景 Markdown |
-| `data/personalized_rag/user_profiles/{user_id}_profile.json` | 用户画像 |
-| 云端 DBVector / RDS / BOS | `mode: cloud` 时的权威存储，本地作兜底 |
-
-数据按 `user_id` 隔离，不同用户之间互不可见。身份判定方式见 [6.6](#66-身份绑定人脸--多用户)。
-
-### 6.5 调优
-
-| 配置 | 位置（yaml 文件中） | 作用 |
-|------|---------------------|------|
-| `memory.llm_extract` | `personalization` | true 启用 LLM 辅助抽取，事实提取更准（默认按规则抽取） |
-| `memory.llm_gate` | `personalization` | true 启用 LLM 兜底过滤，挡掉无意义记忆、降低噪声 |
-
-说明：`memory.llm_extract` / `memory.llm_gate` 在 `kaiwu.yaml` 里配置即可。
-
-### 6.6 身份绑定（人脸 / 多用户）
-
-每个人的记忆是分开存的（按 `user_id` 隔离，张三的记忆李四看不到）。所以机器人开口前，得先搞清楚“现在跟我说话的到底是谁”，才能去读 / 写这个人的记忆。把当前这轮对话和某个 `user_id` 对上号，就叫“身份绑定”。
-
-#### 6.6.1 整体流程图
-
-身份识别流程（从上到下，命中即停）：
+机器人开口问候前，得先搞清楚“现在跟我说话的到底是谁”。把当前这轮对话和某个用户身份对上号，就叫“身份绑定”。识别流程（从上到下，命中即停）：
 
 ```
 用户开口说话
 │
-├─① 终端带了 user_id？
-│      └─ 是 ───────────────────────────▶ 绑定 user_id（读写其个人记忆）✅
+├─① 终端带了 user_id？（由语音终端端侧人脸识别后随消息上报，agent 被动读取）
+│      └─ 是 ───────────────────────────▶ 绑定身份（首次出现主动问候）✅
 │
 ├─② 没带 user_id，但带了人脸照片？
 │      └─ 是 → 拿照片查百度人脸库
-│                 ├─ 命中（相似度>60）─────▶ 绑定 user_id ✅
+│                 ├─ 命中（相似度>60）─────▶ 绑定身份（首次出现主动问候）✅
 │                 └─ 未命中 ─────────────→ 转 ③
 │
 ├─③ 用户自己报了名字（“我叫张三”）？
-│      └─ 是 → register_face 当场把「脸+名字」写入人脸库 ─▶ 绑定 user_id ✅
+│      └─ 是 → register_face 当场把「脸+名字」写入人脸库 ─▶ 绑定身份并问候 ✅
 │
-└─④ 以上都没有 ────────────────────────▶ 匿名陌生人（不读写个人记忆）
+└─④ 以上都没有 ────────────────────────▶ 匿名陌生人（走通用对话）
 ```
 
 人脸怎么进库（两条路，最终进同一个百度人脸库 group）：
@@ -1331,47 +1390,92 @@ personalization:
                                                                          ▼
                                                        供上面 ② 的“查人脸库”识别比对
 ```
-一句话记忆：先看终端报没报 `user_id` → 没有就拿照片查人脸库 → 还不行就听你自报家门 → 都不行就当陌生人；而人脸库可以网页提前录，也能现场自助补录。
 
-#### 6.6.2 人脸怎么进库（两种方式）
+一句话总结：先看终端报没报 `user_id` → 没有就拿照片查人脸库 → 还不行就听你自报家门 → 都不行就当陌生人；而人脸库可以网页提前录，也能现场自助补录。身份一旦绑定成功（无论走 ①②③ 哪条路），同一进程内后续消息自动沿用，无需终端重复上报。
 
-人脸统一存在百度人脸库的一个分组里（由 `.env` 的 `BAIDU_FACE_GROUP_ID` 指定）。无论哪种方式录入，之后都能被 [6.6.1](#661-机器人怎么认出你是谁) 的方式 1/2 识别。
+### 6.2 人脸注册（怎么注册）
+
+人脸统一存在百度人脸库的一个分组里。无论用哪种方式注册，之后都能被 [6.1](#61-机器人怎么认出你是谁) 的方式 ② 识别并触发迎宾。
+
+**注册前配置（一次性）**
+
+1. 注册 / 登录百度智能云，开通人脸识别服务（注册地址 https://cloud.baidu.com/product/face ）。
+2. 在控制台创建应用，获取 API Key / Secret Key；创建（或记下）人脸库分组 ID。
+3. 填入 `kaiwu-agent/.env`：
+
+```dotenv
+BAIDU_FACE_API_KEY="你的API Key"
+BAIDU_FACE_SECRET_KEY="你的Secret Key"
+BAIDU_FACE_GROUP_ID="你的人脸库分组ID"
+```
 
 **方式一：网页手动上传（适合提前批量登记“已知的人”）**
 
-1. 登录百度智能云 · 人脸识别控制台。
-2. 进入 `BAIDU_FACE_GROUP_ID` 对应的人脸库分组。
-3. 新建用户：填 `user_id`（建议用英文/拼音，会作为这个人的记忆隔离键）、上传一张清晰正脸照。
+1. 登录百度智能云 · 人脸识别控制台，进入 `BAIDU_FACE_GROUP_ID` 对应的人脸库分组。
+2. 新建用户：填 `user_id`（建议英文 / 拼音——识别命中后，机器人会用这个名字称呼对方）、上传一张照片。
+3. 照片要求：清晰正脸、光线充足均匀、脸部无遮挡（口罩 / 墨镜）、单人照，人脸占比不过小。
 
 - 适用：事先就知道的人，开机前一次性录好。
-- 前提：`BAIDU_FACE_API_KEY` / `BAIDU_FACE_SECRET_KEY` / `BAIDU_FACE_GROUP_ID` 配的是同一个百度账号/分组。
+- 前提：三个 `BAIDU_FACE_*` 变量配的是同一个百度账号 / 分组。
 
-**方式二：对话中陌生人自助注册（适合现场遇到的“新人”）**
+**方式二：对话中自助注册（适合现场遇到的“新人”，无需任何手动操作）**
 
-当一个没被认出的人主动报名字（如“我叫 xxx”），agent 会自动调用 `register_face` 工具：抓取摄像头当前这张脸 + 这个名字，当场写进人脸库，下次他来就能被自动认出。
+当一个没被认出的人主动报名字（如“我叫小李”），agent 自动完成两件事：
 
-- 若这张脸其实已在库里（只是想改名），则自动执行更新而非新增。
-- 全程不用碰网页，机器人现场完成；名字会被规整成合法 `user_id`（中文名转拼音/`user_` + 哈希）。
+1. 秒回问候“你好小李，有什么可以帮你？”；
+2. 调用 `register_face` 工具，抓取摄像头当前这帧人脸 + 名字，当场写入人脸库——下次他出现即被自动认出并迎宾。
 
-两种方式进的是同一个库：方式一负责“提前批量录”，方式二负责“现场补录”。
+细节说明：
 
-### 6.7 快速验证
+- 名字会自动规整成合法 `user_id`：英文名原样使用（如 `Michael`）；中文名自动转为 `user_` + 哈希（百度要求 `user_id` 只能含数字、字母、下划线、中划线）。
+- 若这张脸已在库里（只是想改名，如“把刚才那人的名字改为李三”），自动执行更新而非新增。
+- 该消息需携带人脸图像（摄像头帧）；无帧则只应答问候、跳过入库。
 
-启用个性化记忆后启动 agent，依次发送：
+**方式三：脚本批量注册（开发调试用）**
 
+`kaiwu.personalization.face_registration` 封装了注册接口，可在 Python 里对本地照片批量注册：
+
+```python
+from kaiwu.personalization.face_registration import get_face_recognizer
+
+# 从本地图片注册：user_id 即识别命中后问候时使用的名字
+get_face_recognizer().register_user_from_file("xiaoli", "path/to/xiaoli.jpg")
 ```
-我喜欢喝可乐
-我喜欢喝什么？   # 期望答：可乐
-```
 
-检查本地落盘：
+三种方式进的是同一个百度人脸库分组，可混用：方式一“提前批量录”，方式二“现场补录”，方式三“离线批量灌”。
 
-```bash
-ls data/supermemory/         # 出现 {user_id}_atomic_memories.json
-ls data/scenarios/<user_id>/ # 出现 偏好.md 等
-```
+### 6.3 迎宾说明（什么时候会问候）
 
-> ✅ 通过标志：第二句正确答出“可乐”，且 `data/` 下生成对应用户文件。
+**会主动迎宾的场景**（需同时满足）：
+
+- **身份识别成功**：终端直接报了 `user_id`，或人脸在百度库中命中（相似度 > 60）；
+- **该用户是本次启动后首次出现**——每个用户在一次进程生命周期内只主动问候一次，重启后重新问候；
+- **用户没有正式指令**（说的话为空或短于 4 个字符，如“你好”）。若带正常指令（如“帮我拿瓶水”），优先执行指令，不会先寒暄。
+
+**问候语内容**：
+
+- 命中人脸情绪检测时播报情绪化问候，如“你好，小李，你今天看起来很开心呢，有什么我可以帮你的吗？”（支持 happy / sad / angry 三种情绪）；
+- 无情绪数据时播报“你好，小李，有什么我可以帮你的吗？”；
+- 自我介绍场景（“我叫小李”）固定秒回“你好小李，有什么可以帮你？”，随后自动注册人脸（见 [6.2](#62-人脸注册怎么注册) 方式二）。
+
+**不会主动迎宾的场景**：
+
+| 场景 | 行为 |
+|------|------|
+| 未注册人脸，站在摄像头前不开口 | 不问候、无反应（匿名路径） |
+| 未注册人脸，开口说正常指令 | 走通用对话流程正常应答，但不称呼姓名 |
+| 已注册用户再次出现（同一进程内） | 不重复问候，直接听指令 |
+
+> 一句话：迎宾的前提是“机器人认识你”——要么提前录过人脸，要么现场自报一次姓名（自报即完成注册，下次就能被主动迎宾）。
+
+### 6.4 快速验证
+
+启动 agent 后：
+
+1. 对机器人说“我叫小李” → 期望秒回“你好小李，有什么可以帮你？”（自我介绍快速应答，同时人脸自动入库）。
+2. 重启 agent，站到摄像头前不开口（或说极短的词）→ 期望自动播报“你好，小李……”（人脸识别迎宾命中）。
+
+> ✅ 通过标志：自报姓名后被秒回问候；再次出现（新进程）时无需开口即被认出并主动问候。
 
 ---
 
@@ -1394,5 +1498,4 @@ ls data/scenarios/<user_id>/ # 出现 偏好.md 等
 ### 2026-06-13
 
 - **多步骤复杂任务**：支持长周期多步骤任务的拆解与可靠执行，如“去拿杯水给我，然后再给我拿个苹果”
-- **个性化记忆**：集成用户画像与多粒度记忆系统，实现个性化对话
 - **Skill 技能**：支持通过 `SKILL.md` 定义和加载可复用的机器人技能

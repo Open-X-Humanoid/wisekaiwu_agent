@@ -29,8 +29,8 @@ gateway:
   channels:
     # Voice Socket (WebSocket client connecting to Robot's voice server)
     voice_socket:
-      enable_input: true
-      enable_output: true
+      enable_input: false
+      enable_output: false
       stream: true
       transform: keep
       allow_from: ["*"]
@@ -61,8 +61,8 @@ gateway:
 
     # ROS2 (robot communication)
     ros2:
-      enable_input: false
-      enable_output: false
+      enable_input: true
+      enable_output: true
       stream: true
       transform: keep
       allow_from:
@@ -115,17 +115,8 @@ main_graph_creator: &main_graph_creator
   tools:
     # todo_work：把物理操作类任务委派给 work agent 执行的能力开关。
     - type: TodoWorkTool
-    - type: AgentInteraction
-      channel: all
     - type: BoChaSearch
     - type: HeFengWeather
-    # -- 个性化记忆工具（对话侧）：画像 / 原子记忆 / 场景查询 + 显式抽取写入 --
-    - type: GetUserProfileSummaryTool   # "你认识我吗" → 画像摘要
-    - type: GetActiveFactTool           # 精确查 (entity, attribute) → fact
-    - type: SearchAtomicMemoriesTool    # 混合检索原子记忆
-    - type: GetScenarioTool             # 获取场景 markdown
-    - type: ListScenariosTool           # 列出用户所有场景
-    - type: ProcessUserInputForMemoryTool  # 显式触发 ASMR 抽取写入（自动回写见 GraphBrainAgent）
   system_prompt: |
     ## 角色定义
     {{ ROBOT_PROFILE_BLOCK }}
@@ -143,6 +134,7 @@ main_graph_creator: &main_graph_creator
       机器人目前仅具备如下技能：①查询并导航/前往某个地点，如"去厨房看看" ②查找物品/目标所在位置，如"X 在哪里" ③从某处或者将某个物品拿给你人，如"把苹果拿给我" ④将某个物品或者某处的某个物品拿到另外一个地方，如"把门口的玩具放到框里面"，放置不支持灵巧操作，如咖啡放糖、开关门放冰箱等 ⑤搬运箱子，如"把箱子搬到门口"。
       - 任务执行边界：上述机器人具备技能范围以外的任务严格**不支持**，请明确拒绝执行任务并直接回复“抱歉，我暂时无法帮您完成xxx任务”即可，禁止解释原因。拒绝执行任务举例（不限于）：如整理客厅、晾衣服、叠东西、削皮、切割、烹饪、煮咖啡、洗东西、拖地、擦玻璃、组装等，都不属于以上技能范围的任务。
       - 任务拆分：在任务拆分的时候，会将一个任务拆分成多个子任务，子任务的拆分粒度参考机器人当前具备的技能。
+    5. **think长度**：模型<think>的长度尽量精简，不要反复重复绕逻辑。
     判断"紧接着继续"还是"先放下再做新任务"还是"从头重做"还是"闲聊"由你自己根据用户原话理解；除"询问把手里的东西放到哪里"这一种情形外，不要反问用户。
 
     ## 表达规范
@@ -158,14 +150,11 @@ main_graph_creator: &main_graph_creator
     当前你处于中国北京市。现在的时间是 {{ CURRENT_TIME }}, {{ CURRENT_WEEKDAY }}。
 
   middlewares:
-    # 个性化记忆 grounding：调模型前把当前用户的原子记忆/画像注入上下文
-    - type: MemoryGroundingMiddleware
-      max_items: 8
-      max_chars: 2500
-    # 上下文压缩 
+    # 记忆 grounding（MemoryGroundingMiddleware）已移除：记忆子系统不启动。
+    # 上下文压缩：主 agent 跨轮保留对话历史（固定 thread 不清理），长对话会让消息
     - type: ContextPipelineMiddleware
       max_messages: 20
-    # 工具异常兜底 + 连续失败硬停 + 连续相同无效调用
+    # 工具异常兜底 + 连续失败硬停 + 连续相同无效调用硬停。
     - type: LoopGuardMiddleware
       stop_threshold: 3
       repeat_threshold: 3
@@ -179,10 +168,11 @@ work_graph_creator: &work_graph_creator
   enable_unblocking: false
   tools:
     - type: LoadSkillTool
-  # 机器人动作类工具 MCP 服务；本地 dev 可以使用mock模拟工具testbench/fake_servers/robot_actions_mcp.py。
+  # 机器人动作类工具 (move / grasp / place / handover 等) 由 MCP server 提供。
+  # 真机指向 sdk MCP；本地 dev 用 testbench/fake_servers/robot_actions_mcp.py。
   mcp_cfg:
     robot_actions:
-      url: http://localhost:8000/mcp
+      url: http://localhost:8008/mcp
       transport: streamable_http
       # 工具 hang 上限（秒），原 1800 过长；300 远大于合法动作，真机 P99 后可再降。
       sse_read_timeout: 300
@@ -218,7 +208,7 @@ work_graph_creator: &work_graph_creator
     # 独占工具硬过滤：一条消息里出现 load_skill 时过滤掉同发的其它工具调用。
     - type: ExclusiveToolCallMiddleware
       exclusive_tools: [load_skill]
-    # 工具异常兜底
+    # 工具异常兜底 + 连续失败硬停 + 连续相同无效调用硬停。
     - type: LoopGuardMiddleware
       stop_threshold: 3
       repeat_threshold: 3
@@ -233,6 +223,9 @@ brain_agent:
   instruction_processor: *instruction_processor_cfg
   # 忙时新指令策略：true=接收忙时消息（再由优先级判别 next 打断 / later 排队）；false=作总闸，忙时直接丢弃新消息。
   accept_msg_when_busy: true
+  # 打断优先级判别模型：执行中用户插话时，结合语义判断该立刻打断(next)还是排队(later)。
+  # 缺省（不配置）复用主 agent 模型；可单独指向一个更快的小模型以降低判定延迟。
+  priority_model: *model
   max_concurrency: 1
   recv_music_path: examples/music/recv/1.wav
   finish_music_path: examples/music/finish/1.wav
@@ -240,80 +233,7 @@ brain_agent:
   stream_send: true
   # work agent 执行物理操作时的叙述是否播报给用户（TTS / voice_socket）。
   work_tts_enabled: true
-  # 抓取/放下动作清单：用于任务被打断时判定机器人手里是否还拿着物品的状态。
+  # 抓取/放下动作清单：用于任务被打断时判定机器人手里是否还拿着物品。
   hold_state_actions:
     grab:    [grasp_start, pick_up_box, fetch_box]
     release: [place_down, place, handover, release_hand, put_box, put_box_to_table]
-
-# =========================================================================
-# Personalization subsystem (RAG, user profiles, memory, face recognition)
-# =========================================================================
-# 敏感值 (API keys, 密码) 请通过环境变量注入，此处仅提供非敏感默认值。
-# 启用个性化需设置 personalization.storage.enabled: true（main.py 据此初始化存储）。
-personalization:
-  storage:
-    enabled: false           # 生产部署时设为 true
-    mode: "cloud"
-    enable_fallback: true
-    fallback_mode: "local"
-
-  dbvector:
-    endpoint: ""
-    api_key: ""
-    secret_key: ""
-    vector_dimension: 384
-    collection_name: "user_memory_vectors"
-    similarity_metric: "cosine"
-    max_results: 10
-
-  rds:
-    db_type: "mysql"
-    host: ""
-    port: 3306
-    database: ""
-    username: ""
-    password: ""
-    pool_size: 20
-    max_overflow: 10
-    pool_recycle: 3600
-
-  bos:
-    access_key: ""
-    secret_key: ""
-    bucket_name: ""
-    region: "bj"
-    cdn_domain: ""
-    face_image_path: "faces/{user_id}/face.jpg"
-    file_path: "files/{user_id}/{filename}"
-    acl: "private"
-
-  qianfan:
-    api_key: ""
-    secret_key: ""
-    model: "ERNIE-4.0-Turbo-8K"
-    embedding_model: "embedding-v1"
-    knowledgebase_ids: []
-    temperature: 0.7
-    max_tokens: 2048
-
-  # 记忆抽取/写入开关（显式 true/false 会覆盖 .env；整段删掉/注释则沿用 .env / 默认）
-  memory:
-    llm_extract: true    # LLM 辅助抽取（事实提取更准；对应 MEMORY_LLM_EXTRACT）
-    llm_gate: true       # LLM 兜底过滤（挡无意义记忆、降噪；对应 MEMORY_LLM_GATE）
-
-  personalized_rag:
-    use_langgraph: false
-    personalization_threshold: 0.5
-    memory_retrieve_count: 5
-    retrieval_strategy: "auto"
-
-  logging:
-    level: "INFO"
-    log_file: "logs/personalized_rag.log"
-    console_output: true
-
-  performance:
-    cache_warmup: true
-    preload_user_count: 100
-    batch_size: 50
-    concurrency_limit: 100

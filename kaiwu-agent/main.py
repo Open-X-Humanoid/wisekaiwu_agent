@@ -126,7 +126,6 @@ async def run(args: argparse.Namespace):
     # 底层 memory_llm_gate 等模块读 os.getenv("MEMORY_LLM_*")；这里把 kaiwu.yaml 里的
     # 显式配置写进环境变量（仅在 yaml 显式给值时覆盖 .env，未配置则沿用 .env / 默认）。
     if cfg.personalization and cfg.personalization.memory:
-        import os
         _mem = cfg.personalization.memory
         if _mem.llm_extract is not None:
             os.environ["MEMORY_LLM_EXTRACT"] = "1" if _mem.llm_extract else "0"

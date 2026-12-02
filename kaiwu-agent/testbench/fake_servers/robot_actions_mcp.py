@@ -706,7 +706,7 @@ def parameter_store(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Unified Robot Actions Mock MCP Server")
-    parser.add_argument("--port", type=int, default=8000, help="FastMCP listen port")
+    parser.add_argument("--port", type=int, default=8008, help="FastMCP listen port")
     parser.add_argument("--control-port", type=int, default=8001, help="HTTP control port")
     parser.add_argument("--scenario", default="happy_path_fetch",
                         help=f"Initial scenario, one of: {list(SCENARIOS)}")
